@@ -449,36 +449,37 @@ body {
     gap: 8px;
 }
 
-/* ===================================================================== */
-/* ATURAN KHUSUS CETAK THERMAL PRINTER (58mm / 80mm)                     */
-/* ===================================================================== */
+/* ========================================================================= */
+/* PENGATURAN CETAK (STRUK THERMAL 80mm & LAPORAN A4 MIS)                    */
+/* ========================================================================= */
 @media print {
-    body * {
-        visibility: hidden;
-    }
-    .no-print {
-        display: none !important;
-    }
-    .modal-overlay {
-        position: static;
-        background: none;
-    }
-    .modal-content {
-        box-shadow: none;
-        padding: 0;
-        width: 58mm; /* Standar kertas thermal kecil */
-    }
-    #area-cetak-struk, #area-cetak-struk * {
-        visibility: visible;
-    }
-    #area-cetak-struk {
-        position: absolute;
-        left: 0;
-        top: 0;
-        width: 58mm;
-        background: #ffffff;
-        border: none;
-        padding: 2mm;
-        font-size: 11px;
-    }
+  body {
+    background: white !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  /* Mode 1: Khusus Halaman Kasir (Hanya mencetak Struk Thermal) */
+  body.mode-kasir * {
+    visibility: hidden;
+  }
+
+  body.mode-kasir #printable-receipt,
+  body.mode-kasir #printable-receipt * {
+    visibility: visible;
+  }
+
+  body.mode-kasir #printable-receipt {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 80mm;
+    padding: 10px;
+    background: white !important;
+    color: black !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
 }
