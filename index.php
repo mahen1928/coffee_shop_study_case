@@ -65,7 +65,7 @@
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col antialiased selection:bg-terracotta selection:text-white">
+<body class="mode-kasir min-h-screen flex flex-col antialiased selection:bg-terracotta selection:text-white">
 
   <!-- TOP NAVIGATION BAR -->
   <header class="bg-espresso text-cream sticky top-0 z-30 shadow-md no-print">
@@ -85,9 +85,9 @@
       </div>
 
      <!-- Navigation Links -->
-      <nav class="flex items-center bg-mocha/70 p-1 rounded-2xl border border-white/10">
+      <nav class="flex flex-wrap items-center bg-mocha/70 p-1 rounded-2xl border border-white/10">
         <a href="index.php" class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-terracotta text-white shadow">
-          <i class="fa-solid fa-mug-hot"></i>
+          <i class="fa-solid fa-drumstick-bite"></i>
           <span>Kasir & Order</span>
         </a>
         <a href="kelola_menu.php" class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-stone-200 hover:text-white transition">
@@ -97,6 +97,10 @@
         <a href="riwayat.php" class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-stone-200 hover:text-white transition">
           <i class="fa-solid fa-receipt"></i>
           <span>Riwayat Transaksi</span>
+        </a>
+        <a href="laporan_mis.php" class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-stone-200 hover:text-white transition">
+          <i class="fa-solid fa-chart-pie"></i>
+          <span>Laporan MIS</span>
         </a>
       </nav>
 
