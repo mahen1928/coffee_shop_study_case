@@ -2,10 +2,10 @@
 // Mengatur zona waktu sesuai lokasi (WIB)
 date_default_timezone_set('Asia/Jakarta');
 
-$host     = "localhost";
-$username = "root";      // Default user XAMPP
-$password = "";          // Default password XAMPP (kosong)
-$database = "kasir";
+$host     = "sql304.infinityfree.com";
+$username = "if0_43669979";      // Default user XAMPP
+$password = "Synesthesia37";          // Default password XAMPP (kosong)
+$database = "if0_43669979_kasir";
 
 // Membuat koneksi menggunakan MySQLi
 $conn = mysqli_connect($host, $username, $password, $database);

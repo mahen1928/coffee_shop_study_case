@@ -1,156 +1,135 @@
 <?php
 header('Content-Type: application/json');
-require_once '../config/koneksi.php';
+require_once __DIR__ . '/../config/koneksi.php';
+/** @var mysqli $conn */
 
-// Hanya menerima metode POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
-    echo json_encode(["status" => "error", "pesan" => "Metode request tidak diizinkan."]);
+    echo json_encode(["status" => "error", "pesan" => "Metode tidak diizinkan."]);
     exit;
 }
 
-// Membaca data JSON yang dikirim dari JavaScript (Fetch API)
 $input = json_decode(file_get_contents('php://input'), true);
+$items = $input['items'] ?? [];
+$metode_pembayaran = $input['metode_pembayaran'] ?? 'Tunai';
+$uang_diterima = (float) ($input['uang_diterima'] ?? 0);
 
-// Validasi kelengkapan data dasar
-if (!$input || empty($input['items']) || !isset($input['metode_pembayaran']) || !isset($input['uang_diterima'])) {
+if (empty($items)) {
     http_response_code(400);
-    echo json_encode(["status" => "error", "pesan" => "Data pesanan tidak lengkap atau keranjang kosong."]);
+    echo json_encode(["status" => "error", "pesan" => "Keranjang pesanan masih kosong."]);
     exit;
 }
 
-$items             = $input['items'];
-$metode_pembayaran = $input['metode_pembayaran']; // 'Tunai' atau 'Non-Tunai'
-$uang_diterima     = (float) $input['uang_diterima'];
-
-// Validasi nilai enum metode pembayaran
-if (!in_array($metode_pembayaran, ['Tunai', 'Non-Tunai'])) {
+$qSesi = mysqli_query($conn, "SELECT id_sesi FROM sesi_kas WHERE status = 'Buka' ORDER BY id_sesi DESC LIMIT 1");
+$sesiAktif = mysqli_fetch_assoc($qSesi);
+if (!$sesiAktif) {
     http_response_code(400);
-    echo json_encode(["status" => "error", "pesan" => "Metode pembayaran tidak valid."]);
+    echo json_encode(["status" => "error", "pesan" => "Sesi Kas Harian belum dibuka! Buka sesi kas terlebih dahulu."]);
     exit;
 }
+$id_sesi = (int)$sesiAktif['id_sesi'];
 
-// Memulai Database Transaction (Menjamin keamanan data: semua sukses atau semua dibatalkan)
 mysqli_begin_transaction($conn);
 
 try {
-    $total_bayar    = 0;
-    $detail_valid   = [];
-
-    // 1. Cek ketersediaan stok & hitung ulang total harga dari database (mencegah manipulasi harga dari frontend)
-    $stmt_cek = mysqli_prepare($conn, "SELECT nama_menu, harga, stok FROM menu WHERE id_menu = ? FOR UPDATE");
+    $total_bayar = 0;
+    $detail_valid = [];
+    $kebutuhan_bahan = []; // [id_bahan => total_qty_terpakai]
 
     foreach ($items as $item) {
-        $id_menu = (int) $item['id_menu'];
-        $qty     = (int) $item['qty'];
+        $id_menu = (int)$item['id_menu'];
+        $qty = (int)$item['qty'];
 
-        if ($qty <= 0) {
-            throw new Exception("Jumlah pesanan tidak valid.");
+        $stmtMenu = mysqli_prepare($conn, "SELECT nama_menu, harga, stok FROM menu WHERE id_menu = ? FOR UPDATE");
+        mysqli_stmt_bind_param($stmtMenu, "i", $id_menu);
+        mysqli_stmt_execute($stmtMenu);
+        $menuDb = mysqli_fetch_assoc(mysqli_stmt_get_result($stmtMenu));
+
+        if (!$menuDb || $menuDb['stok'] < $qty) {
+            throw new Exception("Stok menu '{$menuDb['nama_menu']}' tidak mencukupi.");
         }
 
-        mysqli_stmt_bind_param($stmt_cek, "i", $id_menu);
-        mysqli_stmt_execute($stmt_cek);
-        $res_menu = mysqli_stmt_get_result($stmt_cek);
-        $menu_db  = mysqli_fetch_assoc($res_menu);
-
-        if (!$menu_db) {
-            throw new Exception("Menu dengan ID $id_menu tidak ditemukan.");
-        }
-
-        // Validasi stok habis / kurang
-        if ($menu_db['stok'] < $qty) {
-            throw new Exception("Stok menu '{$menu_db['nama_menu']}' tidak mencukupi (Sisa stok: {$menu_db['stok']}).");
-        }
-
-        $harga_satuan = (float) $menu_db['harga'];
-        $subtotal     = $harga_satuan * $qty;
+        $subtotal = (float)$menuDb['harga'] * $qty;
         $total_bayar += $subtotal;
 
         $detail_valid[] = [
-            'id_menu'      => $id_menu,
-            'nama_menu'    => $menu_db['nama_menu'],
-            'qty'          => $qty,
-            'harga_satuan' => $harga_satuan,
-            'subtotal'     => $subtotal
+            'id_menu' => $id_menu,
+            'nama_menu' => $menuDb['nama_menu'],
+            'qty' => $qty,
+            'harga_satuan' => (float)$menuDb['harga'],
+            'subtotal' => $subtotal
         ];
-    }
-    mysqli_stmt_close($stmt_cek);
 
-    // 2. Validasi kecukupan pembayaran
-    if ($metode_pembayaran === 'Non-Tunai') {
-        // Untuk Non-Tunai (QR/Digital), nominal dianggap pas sesuai total tagihan
-        $uang_diterima = $total_bayar;
-        $kembalian     = 0;
-    } else {
-        if ($uang_diterima < $total_bayar) {
-            throw new Exception("Uang tunai kurang! Total tagihan: Rp " . number_format($total_bayar, 0, ',', '.'));
+        // Hitung pemakaian bahan baku berdasarkan resep menu
+        $stmtResep = mysqli_prepare($conn, "SELECT id_bahan, takaran_per_porsi FROM resep_menu WHERE id_menu = ?");
+        mysqli_stmt_bind_param($stmtResep, "i", $id_menu);
+        mysqli_stmt_execute($stmtResep);
+        $resResep = mysqli_stmt_get_result($stmtResep);
+        while ($resep = mysqli_fetch_assoc($resResep)) {
+            $idB = (int)$resep['id_bahan'];
+            $pakai = (float)$resep['takaran_per_porsi'] * $qty;
+            $kebutuhan_bahan[$idB] = ($kebutuhan_bahan[$idB] ?? 0) + $pakai;
         }
-        $kembalian = $uang_diterima - $total_bayar;
     }
 
-    // 3. Membuat Nomor Struk Unik (Format: TRX-YYYYMMDD-HIS-RAND)
-    $no_struk = "TRX-" . date("Ymd-His") . "-" . rand(10, 99);
-    $tanggal  = date("Y-m-d H:i:s");
+    // Validasi ketersediaan stok bahan baku sesuai resep
+    foreach ($kebutuhan_bahan as $idB => $totalPakai) {
+        $stmtBhn = mysqli_prepare($conn, "SELECT nama_bahan, satuan, stok_akhir FROM bahan_baku WHERE id_bahan = ? FOR UPDATE");
+        mysqli_stmt_bind_param($stmtBhn, "i", $idB);
+        mysqli_stmt_execute($stmtBhn);
+        $bhnDb = mysqli_fetch_assoc(mysqli_stmt_get_result($stmtBhn));
 
-    // 4. Simpan ke tabel transaksi
-    $stmt_trx = mysqli_prepare($conn, "INSERT INTO transaksi (no_struk, tanggal, total_bayar, metode_pembayaran, uang_diterima, kembalian) VALUES (?, ?, ?, ?, ?, ?)");
-    mysqli_stmt_bind_param($stmt_trx, "ssdsdd", $no_struk, $tanggal, $total_bayar, $metode_pembayaran, $uang_diterima, $kembalian);
-    
-    if (!mysqli_stmt_execute($stmt_trx)) {
-        throw new Exception("Gagal menyimpan data transaksi utama.");
+        if (!$bhnDb || (float)$bhnDb['stok_akhir'] < $totalPakai) {
+            throw new Exception("Bahan baku '{$bhnDb['nama_bahan']}' tidak cukup (Butuh {$totalPakai} {$bhnDb['satuan']}, Tersedia {$bhnDb['stok_akhir']} {$bhnDb['satuan']}).");
+        }
     }
-    
+
+    if ($metode_pembayaran === 'Tunai' && $uang_diterima < $total_bayar) {
+        throw new Exception("Uang tunai kurang dari total pembayaran.");
+    }
+
+    $kembalian = ($metode_pembayaran === 'Tunai') ? ($uang_diterima - $total_bayar) : 0;
+    $no_struk = "TRX-" . date("Ymd-His");
+    $tanggal = date("Y-m-d H:i:s");
+
+    $stmtTrx = mysqli_prepare($conn, "INSERT INTO transaksi (id_sesi, no_struk, tanggal, total_bayar, metode_pembayaran, uang_diterima, kembalian) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    mysqli_stmt_bind_param($stmtTrx, "issdsdd", $id_sesi, $no_struk, $tanggal, $total_bayar, $metode_pembayaran, $uang_diterima, $kembalian);
+    mysqli_stmt_execute($stmtTrx);
     $id_transaksi = mysqli_insert_id($conn);
-    mysqli_stmt_close($stmt_trx);
 
-    // 5. Simpan ke detail_transaksi & kurangi stok pada tabel menu
-    $stmt_detail = mysqli_prepare($conn, "INSERT INTO detail_transaksi (id_transaksi, id_menu, qty, harga_satuan, subtotal) VALUES (?, ?, ?, ?, ?)");
-    $stmt_stok   = mysqli_prepare($conn, "UPDATE menu SET stok = stok - ? WHERE id_menu = ?");
+    $stmtDet = mysqli_prepare($conn, "INSERT INTO detail_transaksi (id_transaksi, id_menu, qty, harga_satuan, subtotal) VALUES (?, ?, ?, ?, ?)");
+    $stmtStokMenu = mysqli_prepare($conn, "UPDATE menu SET stok = stok - ? WHERE id_menu = ?");
+    $stmtUpdBhn = mysqli_prepare($conn, "UPDATE bahan_baku SET stok_keluar = stok_keluar + ?, stok_akhir = stok_akhir - ? WHERE id_bahan = ?");
 
     foreach ($detail_valid as $d) {
-        // Insert detail
-        mysqli_stmt_bind_param($stmt_detail, "iiidd", $id_transaksi, $d['id_menu'], $d['qty'], $d['harga_satuan'], $d['subtotal']);
-        if (!mysqli_stmt_execute($stmt_detail)) {
-            throw new Exception("Gagal menyimpan rincian pesanan.");
-        }
+        mysqli_stmt_bind_param($stmtDet, "iiidd", $id_transaksi, $d['id_menu'], $d['qty'], $d['harga_satuan'], $d['subtotal']);
+        mysqli_stmt_execute($stmtDet);
 
-        // Update kurangi stok
-        mysqli_stmt_bind_param($stmt_stok, "ii", $d['qty'], $d['id_menu']);
-        if (!mysqli_stmt_execute($stmt_stok)) {
-            throw new Exception("Gagal memperbarui stok menu.");
-        }
+        mysqli_stmt_bind_param($stmtStokMenu, "ii", $d['qty'], $d['id_menu']);
+        mysqli_stmt_execute($stmtStokMenu);
     }
 
-    mysqli_stmt_close($stmt_detail);
-    mysqli_stmt_close($stmt_stok);
+    foreach ($kebutuhan_bahan as $idB => $totalPakai) {
+        mysqli_stmt_bind_param($stmtUpdBhn, "ddi", $totalPakai, $totalPakai, $idB);
+        mysqli_stmt_execute($stmtUpdBhn);
+    }
 
-    // 6. Commit transaksi (simpan permanen semua perubahan)
     mysqli_commit($conn);
 
-    // Kirim response sukses beserta data struk untuk ditampilkan di Pop-Up
     echo json_encode([
         "status" => "success",
-        "pesan"  => "Transaksi berhasil diproses!",
-        "struk"  => [
-            "no_struk"          => $no_struk,
-            "tanggal"           => date("d/m/Y H:i:s", strtotime($tanggal)),
-            "items"             => $detail_valid,
-            "total_bayar"       => $total_bayar,
+        "struk" => [
+            "no_struk" => $no_struk,
+            "tanggal" => date("d/m/Y H:i", strtotime($tanggal)),
+            "items" => $detail_valid,
+            "total_bayar" => $total_bayar,
             "metode_pembayaran" => $metode_pembayaran,
-            "uang_diterima"     => $uang_diterima,
-            "kembalian"         => $kembalian
+            "uang_diterima" => $uang_diterima,
+            "kembalian" => $kembalian
         ]
     ]);
-
 } catch (Exception $e) {
-    // Jika terjadi error apa pun, batalkan seluruh perubahan database
     mysqli_rollback($conn);
     http_response_code(400);
-    echo json_encode([
-        "status" => "error",
-        "pesan"  => $e->getMessage()
-    ]);
+    echo json_encode(["status" => "error", "pesan" => $e->getMessage()]);
 }
-
-mysqli_close($conn);
-?>

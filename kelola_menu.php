@@ -1,6 +1,7 @@
 <?php
 require_once 'config/koneksi.php';
-
+require_once __DIR__ . '/config/auth.php';
+wajib_role('manajerial');
 // Ambil semua data menu dari database
 $query = "SELECT * FROM menu ORDER BY id_menu DESC";
 $result = mysqli_query($conn, $query);
@@ -53,24 +54,54 @@ $result = mysqli_query($conn, $query);
       </div>
 
       <!-- Menu Navigasi 3 Halaman -->
+      <?php
+$halaman_aktif = basename($_SERVER['PHP_SELF']);
+$role_aktif = $_SESSION['role'] ?? 'kasir';
+$nama_user = $_SESSION['nama_lengkap'] ?? 'Pengguna';
+?>
       <nav class="flex flex-wrap items-center bg-mocha/70 p-1 rounded-2xl border border-white/10">
-        <a href="index.php" class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-terracotta text-white shadow">
+        <a href="index.php" class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition <?= $halaman_aktif === 'index.php' ? 'bg-terracotta text-white shadow' : 'text-stone-200 hover:text-white' ?>">
           <i class="fa-solid fa-drumstick-bite"></i>
           <span>Kasir & Order</span>
         </a>
-        <a href="kelola_menu.php" class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-stone-200 hover:text-white transition">
-          <i class="fa-solid fa-boxes-stacked"></i>
-          <span>Data Barang</span>
+        <a href="sesi_kas.php" class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition <?= $halaman_aktif === 'sesi_kas.php' ? 'bg-terracotta text-white shadow' : 'text-stone-200 hover:text-white' ?>">
+          <i class="fa-solid fa-vault"></i>
+          <span>Sesi Kas</span>
         </a>
-        <a href="riwayat.php" class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-stone-200 hover:text-white transition">
+        <a href="riwayat.php" class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition <?= $halaman_aktif === 'riwayat.php' ? 'bg-terracotta text-white shadow' : 'text-stone-200 hover:text-white' ?>">
           <i class="fa-solid fa-receipt"></i>
           <span>Riwayat Transaksi</span>
         </a>
-        <a href="laporan_mis.php" class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-stone-200 hover:text-white transition">
-          <i class="fa-solid fa-chart-pie"></i>
-          <span>Laporan MIS</span>
-        </a>
+
+        <?php if ($role_aktif === 'manajerial') : ?>
+          <a href="inventori_bahan.php" class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition <?= $halaman_aktif === 'inventori_bahan.php' ? 'bg-terracotta text-white shadow' : 'text-stone-200 hover:text-white' ?>">
+            <i class="fa-solid fa-warehouse"></i>
+            <span>Bahan Baku</span>
+          </a>
+          <a href="kelola_menu.php" class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition <?= $halaman_aktif === 'kelola_menu.php' ? 'bg-terracotta text-white shadow' : 'text-stone-200 hover:text-white' ?>">
+            <i class="fa-solid fa-boxes-stacked"></i>
+            <span>Data Barang</span>
+          </a>
+          <a href="laporan_mis.php" class="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition <?= $halaman_aktif === 'laporan_mis.php' ? 'bg-terracotta text-white shadow' : 'text-stone-200 hover:text-white' ?>">
+            <i class="fa-solid fa-chart-pie"></i>
+            <span>Laporan MIS</span>
+          </a>
+        <?php endif; ?>
       </nav>
+
+      <!-- Info Akun & Tombol Logout -->
+      <div class="flex items-center gap-3 text-xs text-stone-300">
+        <div class="hidden sm:block text-right">
+          <div class="font-bold text-cream text-sm"><?= htmlspecialchars($nama_user) ?></div>
+          <div class="uppercase tracking-wider text-[10px] font-bold <?= $role_aktif === 'manajerial' ? 'text-amber-300' : 'text-emerald-300' ?>">
+            Role: <?= htmlspecialchars($role_aktif) ?>
+          </div>
+        </div>
+        <button type="button" onclick="toggleLogout(true)" class="px-3 py-2 rounded-xl bg-red-600/80 hover:bg-red-600 text-white font-bold flex items-center gap-1.5 transition">
+  <i class="fa-solid fa-right-from-bracket"></i>
+  <span>Keluar</span>
+</button>
+      </div>
     </div>
   </header>
 
@@ -219,5 +250,6 @@ $result = mysqli_query($conn, $query);
       }
     }
   </script>
+<?php include __DIR__ . '/includes/logout_modal.php'; ?>
 </body>
 </html>
